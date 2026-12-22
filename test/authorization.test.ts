@@ -43,8 +43,8 @@ test('a fixture subject package decodes to the subject', () => {
   });
 });
 
-test('long and non-ASCII values survive, including lengths that need two length bytes', () => {
-  const session = 'é'.repeat(300);
+test('UTF-8 instance IDs and long printable tokens survive, including lengths that need two length bytes', () => {
+  const session = 'a'.repeat(300);
   const header = authorizationHeader({ instanceId: 'écolé', blackbaudSession: session });
   assert.deepEqual(decode(header), { instanceId: 'écolé', session });
 });
@@ -54,8 +54,7 @@ test('a package with no credential, or no instance, is refused', () => {
     assert.throws(() => authorizationHeader(input), AuthorizationError);
     assert.throws(() => authorizationHeader(input), /instance ID and one credential/);
   }
-  // The session wins when both credentials are given.
-  assert.deepEqual(decode(authorizationHeader({ instanceId: 'x', blackbaudSession: 'a', fixtureSubject: 'Ada' })), { instanceId: 'x', session: 'a' });
+  assert.throws(() => authorizationHeader({ instanceId: 'x', blackbaudSession: 'a', fixtureSubject: 'Ada' }), AuthorizationError);
 });
 
 test('the header stays under the 6144 byte limit and the refusal never quotes the session', () => {
@@ -116,4 +115,18 @@ test('with no login, a missing file, bad JSON or an empty cookie all mean no hea
   assert.equal(savedAuthorization({ ...options, env, read: reader({ '/h/.app/session.json': '{"tt":42}' }), home: '/h' }), undefined);
   // An empty environment session falls back to the file.
   assert.equal(savedAuthorization({ ...options, env: { APP_SESSION: '' }, read: reader({}), home: '/h' }), undefined);
+});
+
+test('LMSpec 1.1 profile matches generated protobuf and rejects invalid input', () => {
+  const profiled = { profile: 'org.lmspec.fixture.v1', value: 'Alice' };
+  const header = authorizationHeader({ instanceId: 'school', profiled });
+  assert.equal(Buffer.from(header.slice(7), 'base64url').toString('hex'),
+    '0a067363686f6f6c2a1e0a156f72672e6c6d737065632e666978747572652e76311205416c696365');
+  for (const profile of ['example', 'a.v0', 'https://example.v1']) {
+    assert.throws(() => authorizationHeader({ instanceId: 'school', profiled: { ...profiled, profile } }), AuthorizationError);
+  }
+  for (const value of ['a b', 'é', 'a\n']) {
+    assert.throws(() => authorizationHeader({ instanceId: 'school', profiled: { ...profiled, value } }), AuthorizationError);
+  }
+  assert.throws(() => authorizationHeader({ instanceId: 'é'.repeat(65), profiled }), AuthorizationError);
 });

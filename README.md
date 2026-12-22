@@ -99,3 +99,5 @@ header are parameters.
 ## Development
 
 Run `bun install` and `bun run test` from this repository. The entry point is `src/index.ts`.
+
+For LMSpec 1.1, supply `profiled: { profile, value }` with the configured instance ID to `authorizationHeader`. Set `credentialProfile` on the proxy for an upstream that accepts it. Never choose a profile from a caller-controlled header. The legacy session and fixture arms remain available individually.

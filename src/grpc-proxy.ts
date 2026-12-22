@@ -38,9 +38,11 @@ export interface GrpcProxyOptions {
   webOrigins: readonly string[];
   /** The request header that carries the caller's session. */
   sessionHeader: string;
+  /** Trusted upstream configuration, never taken from a request. */
+  credentialProfile?: string;
 }
 
-export function createGrpcProxy({ address, instance, teamToken, webOrigins, sessionHeader }: GrpcProxyOptions): GrpcProxyHandler {
+export function createGrpcProxy({ address, instance, teamToken, webOrigins, sessionHeader, credentialProfile }: GrpcProxyOptions): GrpcProxyHandler {
   // Keep a single multiplexed loopback connection. Reconnect after the listener restarts.
   let client: ClientHttp2Session | undefined;
   const upstreamSession = (): ClientHttp2Session => {
@@ -111,7 +113,9 @@ export function createGrpcProxy({ address, instance, teamToken, webOrigins, sess
         ':path': request.url,
         'content-type': 'application/grpc',
         te: 'trailers',
-        authorization: authorizationHeader({ instanceId: instance, blackbaudSession: session }),
+        authorization: authorizationHeader(credentialProfile
+          ? { instanceId: instance, profiled: { profile: credentialProfile, value: session } }
+          : { instanceId: instance, blackbaudSession: session }),
         ...(typeof encoding === 'string' && /^[a-z0-9-]{1,24}$/.test(encoding) ? { 'grpc-encoding': encoding } : {}),
         ...(typeof timeout === 'string' && /^\d{1,8}[HMSmun]$/.test(timeout) ? { 'grpc-timeout': timeout } : {}),
       });

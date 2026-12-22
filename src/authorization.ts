@@ -23,8 +23,8 @@ function varint(value: number): Buffer {
 }
 
 /** A protobuf string field: tag, length, then the UTF-8 bytes. */
-function stringField(number: number, value: string): Buffer {
-  const body = Buffer.from(value, 'utf8');
+function stringField(number: number, value: string | Buffer): Buffer {
+  const body = typeof value === 'string' ? Buffer.from(value, 'utf8') : value;
   return Buffer.concat([varint((number << 3) | 2), varint(body.length), body]);
 }
 
@@ -32,21 +32,24 @@ export interface AuthorizationPackage {
   instanceId?: string;
   blackbaudSession?: string;
   fixtureSubject?: string;
+  profiled?: { profile: string; value: string };
 }
 
 /**
  * `LMSpec <unpadded base64url of lmspec.common.v1.AuthorizationPackage>`.
- * Field 1 is the instance ID, 2 a Blackbaud session, 4 a fixture subject.
+ * Field 5 carries the versioned profile. Fields 2 and 4 keep legacy peers working.
  */
-export function authorizationHeader({ instanceId, blackbaudSession, fixtureSubject }: AuthorizationPackage): string {
-  const credential = blackbaudSession
-    ? stringField(2, blackbaudSession)
-    : fixtureSubject
-      ? stringField(4, fixtureSubject)
-      : undefined;
-  if (!instanceId || !credential) {
+export function authorizationHeader({ instanceId, blackbaudSession, fixtureSubject, profiled }: AuthorizationPackage): string {
+  const value = profiled?.value ?? blackbaudSession ?? fixtureSubject;
+  const count = [blackbaudSession, fixtureSubject, profiled].filter(v => v !== undefined).length;
+  if (!instanceId || Buffer.byteLength(instanceId) > 128 || count !== 1 ||
+      typeof value !== 'string' || !/^[!-~]+$/.test(value) ||
+      (profiled && !/^[a-z][a-z0-9.-]{0,126}[.]v[1-9][0-9]*$/.test(profiled.profile))) {
     throw new AuthorizationError('An authorization package needs an instance ID and one credential.');
   }
+  const credential = profiled
+    ? stringField(5, Buffer.concat([stringField(1, profiled.profile), stringField(2, value)]))
+    : stringField(blackbaudSession ? 2 : 4, value);
   const header = `LMSpec ${Buffer.concat([stringField(1, instanceId), credential]).toString('base64url')}`;
   if (Buffer.byteLength(header) > MAX_HEADER_BYTES) {
     throw new AuthorizationError('The authorization package is larger than LMSpec allows.');
